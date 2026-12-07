@@ -1,0 +1,86 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.isa }})
+    strategy:
+      fail-fast: false
+      matrix:
+        isa: [AVX2, AVX512]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: cmd
+    env:
+      _CL_: /arch:${{ matrix.isa }}
+      PROJECT_REPOSITORY: openssl/openssl
+      PROJECT_VERSION: openssl-3.5.5
+      PROJECT_PATH: openssl
+      PROJECT_BIN: openssl
+      OPENSSL_INSTALL: OPENSSL_INSTALL
+
+    steps:
+      - name: Enable long paths
+        run: |
+          git config --system core.longpaths true || exit /b 1
+          reg add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 1 /f
+
+      - name: Set up Windows SDK
+        uses: emmettlu/setup-winsdk@v2
+        with:
+          version: 10.0.19041.0
+
+      - name: Set up MSVC
+        uses: emmettlu/setup-msvc@v2
+        with:
+          version: 143
+
+      - name: Check out build configuration
+        uses: actions/checkout@v6
+
+      - name: Checkout ${{ env.PROJECT_PATH }}
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.PROJECT_REPOSITORY }}
+          ref: refs/tags/${{ env.PROJECT_VERSION }}
+          path: ${{ env.PROJECT_PATH }}
+
+      - name: Set up NASM
+        run: |
+          curl.exe --fail --location --output nasm.zip https://www.nasm.us/pub/nasm/releasebuilds/3.01/win64/nasm-3.01-win64.zip || exit /b 1
+          tar -xf nasm.zip || exit /b 1
+          if not exist nasm-3.01\nasm.exe exit /b 1
+
+      - name: Apply build patches
+        working-directory: ${{ env.PROJECT_PATH }}
+        run: git apply ../patches/skip-unavailable-copy-inputs.patch
+
+      - name: Perl configure
+        working-directory: ${{ env.PROJECT_PATH }}
+        run: |
+          set "PATH=%GITHUB_WORKSPACE%\nasm-3.01;%PATH%"
+          set CFLAGS=/MD /MP /Oi /Os /Gy /GL /Gw /fp:fast /GR- /GS- /DNDEBUG
+          set LDFLAGS=/LTCG /MANIFEST:NO /MERGE:_RDATA=.rdata /OPT:REF /OPT:ICF
+
+          perl.exe Configure VC-WIN64A shared no-docs no-tests no-demos no-legacy --prefix=%GITHUB_WORKSPACE%\%PROJECT_PATH%\%OPENSSL_INSTALL%
+
+      - name: Build
+        working-directory: ${{ env.PROJECT_PATH }}
+        run: |
+          set "PATH=%GITHUB_WORKSPACE%\nasm-3.01;%PATH%"
+          nmake /NOLOGO install
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: ${{ env.PROJECT_BIN }}_${{ runner.os }}-${{ matrix.isa }}
+          path: |
+            ${{ env.PROJECT_PATH }}/${{ env.OPENSSL_INSTALL }}/
