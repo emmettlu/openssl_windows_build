@@ -19,12 +19,12 @@ jobs:
       run:
         shell: cmd
     env:
-      _CL_: /arch:${{ matrix.isa }}
+      _CL_: /arch:${{ matrix.isa }} /Os
+      OPENSSL_INSTALL: OPENSSL_INSTALL
       PROJECT_REPOSITORY: openssl/openssl
       PROJECT_VERSION: openssl-3.5.5
       PROJECT_PATH: openssl
       PROJECT_BIN: openssl
-      OPENSSL_INSTALL: OPENSSL_INSTALL
 
     steps:
       - name: Enable long paths
@@ -32,20 +32,21 @@ jobs:
           git config --system core.longpaths true || exit /b 1
           reg add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 1 /f
 
+      - name: Check out build configuration
+        uses: actions/checkout@v6
+
       - name: Set up Windows SDK
         uses: emmettlu/setup-winsdk@v2
         with:
           version: 10.0.19041.0
 
       - name: Set up MSVC
-        uses: emmettlu/setup-msvc@v2
+        uses: emmettlu/setup-msvc@v3
         with:
           version: 143
+          prefer-size: true
 
-      - name: Check out build configuration
-        uses: actions/checkout@v6
-
-      - name: Checkout ${{ env.PROJECT_PATH }}
+      - name: Check out ${{ env.PROJECT_PATH }}
         uses: actions/checkout@v6
         with:
           repository: ${{ env.PROJECT_REPOSITORY }}
@@ -77,8 +78,20 @@ jobs:
           set "PATH=%GITHUB_WORKSPACE%\nasm-3.01;%PATH%"
           nmake /NOLOGO install
 
+      - name: Verify binaries
+        uses: emmettlu/setup-msvc/verify@v3
+        with:
+          files: |
+            ${{ env.PROJECT_PATH }}/OPENSSL_INSTALL/bin/openssl.exe
+            ${{ env.PROJECT_PATH }}/OPENSSL_INSTALL/bin/*.dll
+
+      - name: Smoke test
+        if: matrix.isa == 'AVX2'
+        run: |
+          %PROJECT_PATH%\%OPENSSL_INSTALL%\bin\openssl.exe version
+
       - name: Upload artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           if-no-files-found: error
           name: ${{ env.PROJECT_BIN }}_${{ runner.os }}-${{ matrix.isa }}
