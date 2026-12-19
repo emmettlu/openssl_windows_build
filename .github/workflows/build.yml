@@ -19,7 +19,6 @@ jobs:
       run:
         shell: cmd
     env:
-      _CL_: /arch:${{ matrix.isa }} /Os
       OPENSSL_INSTALL: OPENSSL_INSTALL
       PROJECT_REPOSITORY: openssl/openssl
       PROJECT_VERSION: openssl-3.5.5
@@ -44,8 +43,8 @@ jobs:
         uses: emmettlu/setup-msvc@v3
         with:
           version: 143
-          prefer-size: true
-          release: true
+          compile-para: /arch:${{ matrix.isa }} /Os /GF
+          link-para: /DEBUG:NONE
 
       - name: Check out ${{ env.PROJECT_PATH }}
         uses: actions/checkout@v6
