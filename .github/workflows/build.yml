@@ -76,6 +76,7 @@ jobs:
         working-directory: ${{ env.PROJECT_PATH }}
         run: |
           set "PATH=%GITHUB_WORKSPACE%\nasm-3.01;%PATH%"
+          set "PATH=%FILTERED_TOOLS%\x64;%PATH%"
           nmake /NOLOGO install
 
       - name: Verify binaries
